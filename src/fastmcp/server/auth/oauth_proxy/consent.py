@@ -66,8 +66,11 @@ class ConsentMixin:
 
         Returns: base64(payload).base64(signature)
         """
-        # Use upstream client secret as signing key
-        key = self._upstream_client_secret.get_secret_value().encode()
+        # Use upstream client secret when available, otherwise fall back to JWT signing key
+        if self._upstream_client_secret is not None:
+            key = self._upstream_client_secret.get_secret_value().encode()
+        else:
+            key = self._jwt_signing_key
         signature = hmac.new(key, payload.encode(), hashlib.sha256).digest()
         signature_b64 = base64.b64encode(signature).decode()
         return f"{payload}.{signature_b64}"
@@ -83,7 +86,10 @@ class ConsentMixin:
             payload, signature_b64 = signed_value.rsplit(".", 1)
 
             # Verify signature
-            key = self._upstream_client_secret.get_secret_value().encode()
+            if self._upstream_client_secret is not None:
+                key = self._upstream_client_secret.get_secret_value().encode()
+            else:
+                key = self._jwt_signing_key
             expected_sig = hmac.new(key, payload.encode(), hashlib.sha256).digest()
             provided_sig = base64.b64decode(signature_b64.encode())
 

@@ -1,7 +1,7 @@
 """Google OAuth provider for FastMCP.
 
 This module provides a complete Google OAuth integration that's ready to use
-with just a client ID and client secret. It handles all the complexity of
+with a client ID and optional client secret. It handles all the complexity of
 Google's OAuth flow, token validation, and user management.
 
 Example:
@@ -12,7 +12,7 @@ Example:
     # Simple Google OAuth protection
     auth = GoogleProvider(
         client_id="your-google-client-id.apps.googleusercontent.com",
-        client_secret="your-google-client-secret"
+        client_secret="your-google-client-secret"  # Optional for PKCE public clients
     )
 
     mcp = FastMCP("My Protected Server", auth=auth)
@@ -187,7 +187,7 @@ class GoogleProvider(OAuthProxy):
         self,
         *,
         client_id: str,
-        client_secret: str,
+        client_secret: str | None = None,
         base_url: AnyHttpUrl | str,
         issuer_url: AnyHttpUrl | str | None = None,
         redirect_path: str | None = None,
@@ -203,7 +203,8 @@ class GoogleProvider(OAuthProxy):
 
         Args:
             client_id: Google OAuth client ID (e.g., "123456789.apps.googleusercontent.com")
-            client_secret: Google OAuth client secret (e.g., "GOCSPX-abc123...")
+            client_secret: Google OAuth client secret (e.g., "GOCSPX-abc123...").
+                Optional for PKCE public clients that do not use a client secret.
             base_url: Public URL where OAuth endpoints will be accessible (includes any mount path)
             issuer_url: Issuer URL for OAuth metadata (defaults to base_url). Use root-level URL
                 to avoid 404s during discovery when mounting under a path.
@@ -220,7 +221,7 @@ class GoogleProvider(OAuthProxy):
                 disk store will be encrypted using a key derived from the JWT Signing Key.
             jwt_signing_key: Secret for signing FastMCP JWT tokens (any string or bytes). If bytes are provided,
                 they will be used as is. If a string is provided, it will be derived into a 32-byte key. If not
-                provided, the upstream client secret will be used to derive a 32-byte key using PBKDF2.
+                provided, FastMCP derives a key from upstream credentials.
             require_authorization_consent: Whether to require user consent before authorizing clients (default True).
                 When True, users see a consent screen before being redirected to Google.
                 When False, authorization proceeds directly without user confirmation.
@@ -260,6 +261,7 @@ class GoogleProvider(OAuthProxy):
             upstream_token_endpoint="https://oauth2.googleapis.com/token",
             upstream_client_id=client_id,
             upstream_client_secret=client_secret,
+            token_endpoint_auth_method="none" if client_secret is None else None,
             token_verifier=token_verifier,
             base_url=base_url,
             redirect_path=redirect_path,

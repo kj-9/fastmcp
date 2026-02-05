@@ -219,7 +219,7 @@ class OAuthProxy(OAuthProvider, ConsentMixin):
         upstream_authorization_endpoint: str,
         upstream_token_endpoint: str,
         upstream_client_id: str,
-        upstream_client_secret: str,
+        upstream_client_secret: str | None,
         upstream_revocation_endpoint: str | None = None,
         # Token validation
         token_verifier: TokenVerifier,
@@ -255,7 +255,8 @@ class OAuthProxy(OAuthProvider, ConsentMixin):
             upstream_authorization_endpoint: URL of upstream authorization endpoint
             upstream_token_endpoint: URL of upstream token endpoint
             upstream_client_id: Client ID registered with upstream server
-            upstream_client_secret: Client secret for upstream server
+            upstream_client_secret: Client secret for upstream server. Set to None
+                for public upstream clients (for example PKCE-only clients).
             upstream_revocation_endpoint: Optional upstream revocation endpoint
             token_verifier: Token verifier for validating access tokens
             base_url: Public URL of the server that exposes this FastMCP server; redirect path is
@@ -328,8 +329,10 @@ class OAuthProxy(OAuthProvider, ConsentMixin):
         self._upstream_authorization_endpoint: str = upstream_authorization_endpoint
         self._upstream_token_endpoint: str = upstream_token_endpoint
         self._upstream_client_id: str = upstream_client_id
-        self._upstream_client_secret: SecretStr = SecretStr(
-            secret_value=upstream_client_secret
+        self._upstream_client_secret: SecretStr | None = (
+            SecretStr(secret_value=upstream_client_secret)
+            if upstream_client_secret is not None
+            else None
         )
         self._upstream_revocation_endpoint: str | None = upstream_revocation_endpoint
         self._default_scope_str: str = " ".join(self.required_scopes or [])
@@ -379,8 +382,9 @@ class OAuthProxy(OAuthProvider, ConsentMixin):
         )
 
         if jwt_signing_key is None:
+            key_material = upstream_client_secret or upstream_client_id
             jwt_signing_key = derive_jwt_key(
-                high_entropy_material=upstream_client_secret,
+                high_entropy_material=key_material,
                 salt="fastmcp-jwt-signing-key",
             )
 
@@ -1112,7 +1116,11 @@ class OAuthProxy(OAuthProvider, ConsentMixin):
         # Refresh upstream token using authlib
         oauth_client = AsyncOAuth2Client(
             client_id=self._upstream_client_id,
-            client_secret=self._upstream_client_secret.get_secret_value(),
+            client_secret=(
+                self._upstream_client_secret.get_secret_value()
+                if self._upstream_client_secret is not None
+                else None
+            ),
             token_endpoint_auth_method=self._token_endpoint_auth_method,
             timeout=HTTP_TIMEOUT_SECONDS,
         )
@@ -1371,14 +1379,20 @@ class OAuthProxy(OAuthProvider, ConsentMixin):
                 async with httpx.AsyncClient(
                     timeout=HTTP_TIMEOUT_SECONDS
                 ) as http_client:
-                    await http_client.post(
-                        self._upstream_revocation_endpoint,
-                        data={"token": token.token},
-                        auth=(
-                            self._upstream_client_id,
-                            self._upstream_client_secret.get_secret_value(),
-                        ),
-                    )
+                    if self._upstream_client_secret is not None:
+                        await http_client.post(
+                            self._upstream_revocation_endpoint,
+                            data={"token": token.token},
+                            auth=(
+                                self._upstream_client_id,
+                                self._upstream_client_secret.get_secret_value(),
+                            ),
+                        )
+                    else:
+                        await http_client.post(
+                            self._upstream_revocation_endpoint,
+                            data={"token": token.token},
+                        )
                     logger.debug("Successfully revoked token with upstream server")
             except Exception as e:
                 logger.warning("Failed to revoke token with upstream server: %s", e)
@@ -1517,7 +1531,11 @@ class OAuthProxy(OAuthProvider, ConsentMixin):
             # Exchange IdP code for tokens (server-side)
             oauth_client = AsyncOAuth2Client(
                 client_id=self._upstream_client_id,
-                client_secret=self._upstream_client_secret.get_secret_value(),
+                client_secret=(
+                    self._upstream_client_secret.get_secret_value()
+                    if self._upstream_client_secret is not None
+                    else None
+                ),
                 token_endpoint_auth_method=self._token_endpoint_auth_method,
                 timeout=HTTP_TIMEOUT_SECONDS,
             )

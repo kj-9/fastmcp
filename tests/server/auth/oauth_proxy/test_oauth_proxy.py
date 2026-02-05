@@ -27,6 +27,7 @@ class TestOAuthProxyInitialization:
         )
         assert proxy._upstream_token_endpoint == "https://auth.example.com/token"
         assert proxy._upstream_client_id == "client-123"
+        assert proxy._upstream_client_secret is not None
         assert proxy._upstream_client_secret.get_secret_value() == "secret-456"
         assert str(proxy.base_url) == "https://api.example.com/"
 

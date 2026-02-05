@@ -17,8 +17,21 @@ class TestGoogleProvider:
         )
 
         assert provider._upstream_client_id == "123456789.apps.googleusercontent.com"
+        assert provider._upstream_client_secret is not None
         assert provider._upstream_client_secret.get_secret_value() == "GOCSPX-test123"
         assert str(provider.base_url) == "https://myserver.com/"
+
+    def test_init_without_client_secret_for_pkce(self):
+        """Test GoogleProvider supports PKCE public clients without a client secret."""
+        provider = GoogleProvider(
+            client_id="123456789.apps.googleusercontent.com",
+            base_url="https://myserver.com",
+            jwt_signing_key="test-secret",
+        )
+
+        assert provider._upstream_client_id == "123456789.apps.googleusercontent.com"
+        assert provider._upstream_client_secret is None
+        assert provider._token_endpoint_auth_method == "none"
 
     def test_init_defaults(self):
         """Test that default values are applied correctly."""
